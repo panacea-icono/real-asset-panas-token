@@ -1,0 +1,337 @@
+name: 🔄 Repository Dispatch Handler
+
+on:
+  repository_dispatch:
+    types: 
+      - sync-repository
+      - update-template
+      - deploy-workflow
+      - security-scan
+      - dependency-update
+      - create-release
+      - sync-labels
+      - sync-branch-protection
+
+env:
+  GITHUB_ORG: panacea-icono
+  MASTER_REPO: PANACEA-MASTER-REPOSITORY
+
+jobs:
+  # ===========================================
+  # JOB 1: PROCESAR DISPATCH REQUEST
+  # ===========================================
+  process-dispatch:
+    name: 🔄 Procesar Dispatch Request
+    runs-on: ubuntu-latest
+    outputs:
+      action: ${{ steps.parse-dispatch.outputs.action }}
+      target-repo: ${{ steps.parse-dispatch.outputs.target-repo }}
+      environment: ${{ steps.parse-dispatch.outputs.environment }}
+      parameters: ${{ steps.parse-dispatch.outputs.parameters }}
+
+    steps:
+      - name: 📥 Checkout Master Repository
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 🔧 Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+          cache: 'pnpm'
+
+      - name: 📦 Install Dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: 🔍 Parse Dispatch Request
+        id: parse-dispatch
+        run: |
+          echo "action=${{ github.event.action }}" >> $GITHUB_OUTPUT
+          echo "target-repo=${{ github.event.client_payload.target_repo || 'all' }}" >> $GITHUB_OUTPUT
+          echo "environment=${{ github.event.client_payload.environment || 'development' }}" >> $GITHUB_OUTPUT
+          echo "parameters=$(echo '${{ toJson(github.event.client_payload) }}' | jq -c '.')" >> $GITHUB_OUTPUT
+
+  # ===========================================
+  # JOB 2: SINCRONIZAR REPOSITORIO
+  # ===========================================
+  sync-repository:
+    name: 🔄 Sincronizar Repositorio
+    needs: process-dispatch
+    if: ${{ needs.process-dispatch.outputs.action == 'sync-repository' }}
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 📥 Checkout Master Repository
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 🔧 Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+          cache: 'pnpm'
+
+      - name: 📦 Install Dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: 🔄 Sync Target Repository
+        run: |
+          node scripts/sync-single-repository.js \
+            --repo="${{ needs.process-dispatch.outputs.target-repo }}" \
+            --org="${{ env.GITHUB_ORG }}" \
+            --environment="${{ needs.process-dispatch.outputs.environment }}" \
+            --parameters="${{ needs.process-dispatch.outputs.parameters }}"
+
+  # ===========================================
+  # JOB 3: ACTUALIZAR TEMPLATE
+  # ===========================================
+  update-template:
+    name: 🏗️ Actualizar Template
+    needs: process-dispatch
+    if: ${{ needs.process-dispatch.outputs.action == 'update-template' }}
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 📥 Checkout Master Repository
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 🔧 Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+          cache: 'pnpm'
+
+      - name: 📦 Install Dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: 🏗️ Update Template
+        run: |
+          node scripts/update-single-template.js \
+            --template="${{ fromJson(needs.process-dispatch.outputs.parameters).template_name }}" \
+            --repo="${{ needs.process-dispatch.outputs.target-repo }}" \
+            --org="${{ env.GITHUB_ORG }}" \
+            --environment="${{ needs.process-dispatch.outputs.environment }}"
+
+  # ===========================================
+  # JOB 4: DESPLEGAR WORKFLOW
+  # ===========================================
+  deploy-workflow:
+    name: 🚀 Desplegar Workflow
+    needs: process-dispatch
+    if: ${{ needs.process-dispatch.outputs.action == 'deploy-workflow' }}
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 📥 Checkout Master Repository
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 🔧 Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+          cache: 'pnpm'
+
+      - name: 📦 Install Dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: 🚀 Deploy Workflow
+        run: |
+          node scripts/deploy-single-workflow.js \
+            --workflow="${{ fromJson(needs.process-dispatch.outputs.parameters).workflow_name }}" \
+            --repo="${{ needs.process-dispatch.outputs.target-repo }}" \
+            --org="${{ env.GITHUB_ORG }}" \
+            --environment="${{ needs.process-dispatch.outputs.environment }}"
+
+  # ===========================================
+  # JOB 5: ESCANEO DE SEGURIDAD
+  # ===========================================
+  security-scan:
+    name: 🛡️ Escaneo de Seguridad
+    needs: process-dispatch
+    if: ${{ needs.process-dispatch.outputs.action == 'security-scan' }}
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 📥 Checkout Master Repository
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 🔧 Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+          cache: 'pnpm'
+
+      - name: 📦 Install Dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: 🛡️ Run Security Scan
+        run: |
+          node scripts/security-scan-single.js \
+            --repo="${{ needs.process-dispatch.outputs.target-repo }}" \
+            --org="${{ env.GITHUB_ORG }}" \
+            --environment="${{ needs.process-dispatch.outputs.environment }}"
+
+  # ===========================================
+  # JOB 6: ACTUALIZAR DEPENDENCIAS
+  # ===========================================
+  dependency-update:
+    name: 📦 Actualizar Dependencias
+    needs: process-dispatch
+    if: ${{ needs.process-dispatch.outputs.action == 'dependency-update' }}
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 📥 Checkout Master Repository
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 🔧 Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+          cache: 'pnpm'
+
+      - name: 📦 Install Dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: 📦 Update Dependencies
+        run: |
+          node scripts/update-dependencies-single.js \
+            --repo="${{ needs.process-dispatch.outputs.target-repo }}" \
+            --org="${{ env.GITHUB_ORG }}" \
+            --environment="${{ needs.process-dispatch.outputs.environment }}"
+
+  # ===========================================
+  # JOB 7: CREAR RELEASE
+  # ===========================================
+  create-release:
+    name: 🏷️ Crear Release
+    needs: process-dispatch
+    if: ${{ needs.process-dispatch.outputs.action == 'create-release' }}
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 📥 Checkout Master Repository
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 🔧 Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+          cache: 'pnpm'
+
+      - name: 📦 Install Dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: 🏷️ Create Release
+        run: |
+          node scripts/create-release.js \
+            --repo="${{ needs.process-dispatch.outputs.target-repo }}" \
+            --org="${{ env.GITHUB_ORG }}" \
+            --version="${{ fromJson(needs.process-dispatch.outputs.parameters).version }}" \
+            --environment="${{ needs.process-dispatch.outputs.environment }}"
+
+  # ===========================================
+  # JOB 8: SINCRONIZAR LABELS
+  # ===========================================
+  sync-labels:
+    name: 🏷️ Sincronizar Labels
+    needs: process-dispatch
+    if: ${{ needs.process-dispatch.outputs.action == 'sync-labels' }}
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 📥 Checkout Master Repository
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 🔧 Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+          cache: 'pnpm'
+
+      - name: 📦 Install Dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: 🏷️ Sync Labels
+        run: |
+          node scripts/sync-labels.js \
+            --repo="${{ needs.process-dispatch.outputs.target-repo }}" \
+            --org="${{ env.GITHUB_ORG }}" \
+            --environment="${{ needs.process-dispatch.outputs.environment }}"
+
+  # ===========================================
+  # JOB 9: SINCRONIZAR BRANCH PROTECTION
+  # ===========================================
+  sync-branch-protection:
+    name: 🛡️ Sincronizar Branch Protection
+    needs: process-dispatch
+    if: ${{ needs.process-dispatch.outputs.action == 'sync-branch-protection' }}
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 📥 Checkout Master Repository
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 🔧 Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+          cache: 'pnpm'
+
+      - name: 📦 Install Dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: 🛡️ Sync Branch Protection
+        run: |
+          node scripts/sync-branch-protection.js \
+            --repo="${{ needs.process-dispatch.outputs.target-repo }}" \
+            --org="${{ env.GITHUB_ORG }}" \
+            --environment="${{ needs.process-dispatch.outputs.environment }}"
+
+  # ===========================================
+  # JOB 10: NOTIFICAR RESULTADO
+  # ===========================================
+  notify-result:
+    name: 📢 Notificar Resultado
+    needs: [process-dispatch, sync-repository, update-template, deploy-workflow, security-scan, dependency-update, create-release, sync-labels, sync-branch-protection]
+    if: always()
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 📥 Checkout Master Repository
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 🔧 Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+          cache: 'pnpm'
+
+      - name: 📦 Install Dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: 📢 Send Dispatch Result Notification
+        run: |
+          node scripts/notify-dispatch-result.js \
+            --action="${{ needs.process-dispatch.outputs.action }}" \
+            --target-repo="${{ needs.process-dispatch.outputs.target-repo }}" \
+            --environment="${{ needs.process-dispatch.outputs.environment }}" \
+            --status="${{ job.status }}"

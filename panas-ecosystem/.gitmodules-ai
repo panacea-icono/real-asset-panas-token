@@ -1,0 +1,98 @@
+# =============================================================================
+# PANAS ECOSYSTEM - AI REPOSITORIES SUBMODULES
+# =============================================================================
+
+[submodule "ai/huggingface"]
+	path = ai/huggingface
+	url = https://github.com/panacea-icono/panas-huggingface-models.git
+	branch = main
+
+[submodule "ai/ollama"]
+	path = ai/ollama
+	url = https://github.com/panacea-icono/panas-ollama-models.git
+	branch = main
+
+[submodule "ai/stable-diffusion"]
+	path = ai/stable-diffusion
+	url = https://github.com/panacea-icono/panas-stable-diffusion.git
+	branch = main
+
+[submodule "ai/chatgpt"]
+	path = ai/chatgpt
+	url = https://github.com/panacea-icono/panas-chatgpt-integration.git
+	branch = main
+
+[submodule "ai/gemini"]
+	path = ai/gemini
+	url = https://github.com/panacea-icono/panas-gemini-integration.git
+	branch = main
+
+[submodule "ai/draw-things"]
+	path = ai/draw-things
+	url = https://github.com/panacea-icono/panas-draw-things.git
+	branch = main
+
+[submodule "ai/gradio"]
+	path = ai/gradio
+	url = https://github.com/panacea-icono/panas-gradio-apps.git
+	branch = main
+
+[submodule "ai/medical-ai"]
+	path = ai/medical-ai
+	url = https://github.com/panacea-icono/panas-medical-ai.git
+	branch = main
+
+[submodule "ai/education-ai"]
+	path = ai/education-ai
+	url = https://github.com/panacea-icono/panas-education-ai.git
+	branch = main
+
+[submodule "ai/entertainment-ai"]
+	path = ai/entertainment-ai
+	url = https://github.com/panacea-icono/panas-entertainment-ai.git
+	branch = main
+
+[submodule "ai/blockchain-ai"]
+	path = ai/blockchain-ai
+	url = https://github.com/panacea-icono/panas-blockchain-ai.git
+	branch = main
+
+[submodule "ai/voice-ai"]
+	path = ai/voice-ai
+	url = https://github.com/panacea-icono/panas-voice-ai.git
+	branch = main
+
+[submodule "ai/vision-ai"]
+	path = ai/vision-ai
+	url = https://github.com/panacea-icono/panas-vision-ai.git
+	branch = main
+
+[submodule "ai/nlp-ai"]
+	path = ai/nlp-ai
+	url = https://github.com/panacea-icono/panas-nlp-ai.git
+	branch = main
+
+[submodule "ai/agents"]
+	path = ai/agents
+	url = https://github.com/panacea-icono/panas-ai-agents.git
+	branch = main
+
+[submodule "ai/prompts"]
+	path = ai/prompts
+	url = https://github.com/panacea-icono/panas-ai-prompts.git
+	branch = main
+
+[submodule "ai/datasets"]
+	path = ai/datasets
+	url = https://github.com/panacea-icono/panas-ai-datasets.git
+	branch = main
+
+[submodule "ai/experiments"]
+	path = ai/experiments
+	url = https://github.com/panacea-icono/panas-ai-experiments.git
+	branch = main
+
+[submodule "ai/monitoring"]
+	path = ai/monitoring
+	url = https://github.com/panacea-icono/panas-ai-monitoring.git
+	branch = main

@@ -1,0 +1,102 @@
+{
+  "name": "panas-ecosystem",
+  "version": "1.0.1",
+  "description": "PANAS Ecosystem - Monorepo completo para el ecosistema PANACEA",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*",
+    "services/*"
+  ],
+  "scripts": {
+    "dev": "concurrently \"npm run dev:web\" \"npm run dev:api\"",
+    "dev:web": "cd apps/web/next && npm run dev",
+    "dev:api": "cd services/api/fastapi && uvicorn app.main:app --reload",
+    "build": "npm run build:packages && npm run build:apps",
+    "build:packages": "npm run build --workspaces --if-present",
+    "build:apps": "npm run build --workspaces --if-present",
+    "test": "npm run test:packages && npm run test:apps",
+    "test:packages": "npm run test --workspaces --if-present",
+    "test:apps": "npm run test --workspaces --if-present",
+    "lint": "npm run lint:packages && npm run lint:apps",
+    "lint:packages": "npm run lint --workspaces --if-present",
+    "lint:apps": "npm run lint --workspaces --if-present",
+    "format": "prettier --write \"**/*.{js,ts,tsx,json,md}\"",
+    "clean": "npm run clean:packages && npm run clean:apps",
+    "clean:packages": "npm run clean --workspaces --if-present",
+    "clean:apps": "npm run clean --workspaces --if-present",
+    "docker:dev": "docker-compose -f infra/docker/compose.dev.yml up -d",
+    "docker:prod": "docker-compose -f infra/docker/compose.prod.yml up -d",
+    "docker:down": "docker-compose -f infra/docker/compose.dev.yml down",
+    "setup": "npm install && npm run setup:env && npm run setup:db",
+    "setup:env": "cp .env.example .env",
+    "setup:db": "cd services/api/fastapi && alembic upgrade head",
+    "release": "npm run build && npm run test && npm run lint",
+    "deploy:staging": "npm run build && npm run deploy:staging:web && npm run deploy:staging:api",
+    "deploy:staging:web": "cd apps/web/next && vercel --prod",
+    "deploy:staging:api": "cd services/api/fastapi && heroku container:push web -a panas-api-staging",
+    "deploy:prod": "npm run build && npm run deploy:prod:web && npm run deploy:prod:api",
+    "deploy:prod:web": "cd apps/web/next && vercel --prod",
+    "deploy:prod:api": "cd services/api/fastapi && heroku container:push web -a panas-api"
+  },
+  "devDependencies": {
+    "@types/node": "^20.10.0",
+    "@typescript-eslint/eslint-plugin": "^6.13.0",
+    "@typescript-eslint/parser": "^6.13.0",
+    "concurrently": "^8.2.2",
+    "eslint": "^8.54.0",
+    "eslint-config-prettier": "^9.0.0",
+    "eslint-plugin-prettier": "^5.0.1",
+    "prettier": "^3.1.0",
+    "typescript": "^5.3.0",
+    "husky": "^8.0.3",
+    "lint-staged": "^15.2.0"
+  },
+  "engines": {
+    "node": ">=18.0.0",
+    "npm": ">=9.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/panacea-icono/panas-ecosystem.git"
+  },
+  "keywords": [
+    "panas",
+    "ecosystem",
+    "blockchain",
+    "ai",
+    "medicine",
+    "telemedicine",
+    "monorepo",
+    "nextjs",
+    "fastapi",
+    "swiftui",
+    "typescript",
+    "python"
+  ],
+  "author": {
+    "name": "Dr. Ignacio Tapia Vargas",
+    "email": "repositorios.panacea@gmail.com",
+    "url": "https://drtapiavargas.com"
+  },
+  "license": "MIT",
+  "bugs": {
+    "url": "https://github.com/panacea-icono/panas-ecosystem/issues"
+  },
+  "homepage": "https://panas.app",
+  "lint-staged": {
+    "*.{js,ts,tsx}": [
+      "eslint --fix",
+      "prettier --write"
+    ],
+    "*.{json,md}": [
+      "prettier --write"
+    ]
+  },
+  "husky": {
+    "hooks": {
+      "pre-commit": "lint-staged",
+      "pre-push": "npm run test"
+    }
+  }
+}

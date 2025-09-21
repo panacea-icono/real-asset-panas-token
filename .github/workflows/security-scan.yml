@@ -1,0 +1,359 @@
+name: 🛡️ Security Scan & Compliance
+
+on:
+  schedule:
+    - cron: '0 2 * * 1'  # Every Monday at 2 AM
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+  workflow_dispatch:
+    inputs:
+      scan_type:
+        description: 'Tipo de escaneo'
+        required: true
+        default: 'full'
+        type: choice
+        options:
+          - full
+          - dependencies
+          - secrets
+          - code
+          - infrastructure
+      target_repos:
+        description: 'Repositorios objetivo (separados por comas)'
+        required: false
+        default: 'all'
+      severity_threshold:
+        description: 'Umbral de severidad'
+        required: true
+        default: 'medium'
+        type: choice
+        options:
+          - low
+          - medium
+          - high
+          - critical
+
+env:
+  GITHUB_ORG: panacea-icono
+  MASTER_REPO: PANACEA-MASTER-REPOSITORY
+
+jobs:
+  # ===========================================
+  # JOB 1: ESCANEO DE DEPENDENCIAS
+  # ===========================================
+  dependency-scan:
+    name: 📦 Dependency Security Scan
+    runs-on: ubuntu-latest
+    if: ${{ github.event.inputs.scan_type == 'full' || github.event.inputs.scan_type == 'dependencies' || github.event_name == 'schedule' }}
+    outputs:
+      vulnerabilities: ${{ steps.scan-deps.outputs.vulnerabilities }}
+      outdated: ${{ steps.scan-deps.outputs.outdated }}
+
+    steps:
+      - name: 📥 Checkout Master Repository
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 🔧 Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+          cache: 'pnpm'
+
+      - name: 📦 Install Dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: 🔍 Run Dependency Scan
+        id: scan-deps
+        run: |
+          echo "vulnerabilities=$(node scripts/security/dependency-scan.js --format=count)" >> $GITHUB_OUTPUT
+          echo "outdated=$(node scripts/security/check-outdated-deps.js --format=count)" >> $GITHUB_OUTPUT
+
+      - name: 📊 Upload Dependency Report
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dependency-security-report
+          path: security-reports/dependency-scan.json
+
+  # ===========================================
+  # JOB 2: ESCANEO DE SECRETOS
+  # ===========================================
+  secrets-scan:
+    name: 🔐 Secrets Security Scan
+    runs-on: ubuntu-latest
+    if: ${{ github.event.inputs.scan_type == 'full' || github.event.inputs.scan_type == 'secrets' || github.event_name == 'schedule' }}
+    outputs:
+      secrets_found: ${{ steps.scan-secrets.outputs.secrets_found }}
+      false_positives: ${{ steps.scan-secrets.outputs.false_positives }}
+
+    steps:
+      - name: 📥 Checkout Master Repository
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 🔧 Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+          cache: 'pnpm'
+
+      - name: 📦 Install Dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: 🔍 Run Secrets Scan
+        id: scan-secrets
+        run: |
+          echo "secrets_found=$(node scripts/security/secrets-scan.js --format=count)" >> $GITHUB_OUTPUT
+          echo "false_positives=$(node scripts/security/validate-secrets.js --format=count)" >> $GITHUB_OUTPUT
+
+      - name: 📊 Upload Secrets Report
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: secrets-security-report
+          path: security-reports/secrets-scan.json
+
+  # ===========================================
+  # JOB 3: ESCANEO DE CÓDIGO
+  # ===========================================
+  code-scan:
+    name: 💻 Code Security Scan
+    runs-on: ubuntu-latest
+    if: ${{ github.event.inputs.scan_type == 'full' || github.event.inputs.scan_type == 'code' || github.event_name == 'schedule' }}
+    outputs:
+      issues_found: ${{ steps.scan-code.outputs.issues_found }}
+      critical_issues: ${{ steps.scan-code.outputs.critical_issues }}
+
+    steps:
+      - name: 📥 Checkout Master Repository
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 🔧 Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+          cache: 'pnpm'
+
+      - name: 📦 Install Dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: 🔍 Run Code Security Scan
+        id: scan-code
+        run: |
+          echo "issues_found=$(node scripts/security/code-scan.js --format=count)" >> $GITHUB_OUTPUT
+          echo "critical_issues=$(node scripts/security/code-scan.js --severity=critical --format=count)" >> $GITHUB_OUTPUT
+
+      - name: 📊 Upload Code Security Report
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: code-security-report
+          path: security-reports/code-scan.json
+
+  # ===========================================
+  # JOB 4: ESCANEO DE INFRAESTRUCTURA
+  # ===========================================
+  infrastructure-scan:
+    name: 🏗️ Infrastructure Security Scan
+    runs-on: ubuntu-latest
+    if: ${{ github.event.inputs.scan_type == 'full' || github.event.inputs.scan_type == 'infrastructure' || github.event_name == 'schedule' }}
+    outputs:
+      misconfigurations: ${{ steps.scan-infra.outputs.misconfigurations }}
+      compliance_score: ${{ steps.scan-infra.outputs.compliance_score }}
+
+    steps:
+      - name: 📥 Checkout Master Repository
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 🔧 Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+          cache: 'pnpm'
+
+      - name: 📦 Install Dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: 🔍 Run Infrastructure Scan
+        id: scan-infra
+        run: |
+          echo "misconfigurations=$(node scripts/security/infrastructure-scan.js --format=count)" >> $GITHUB_OUTPUT
+          echo "compliance_score=$(node scripts/security/compliance-check.js --format=score)" >> $GITHUB_OUTPUT
+
+      - name: 📊 Upload Infrastructure Report
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: infrastructure-security-report
+          path: security-reports/infrastructure-scan.json
+
+  # ===========================================
+  # JOB 5: ESCANEO DE CONTRATOS BLOCKCHAIN
+  # ===========================================
+  blockchain-scan:
+    name: ⛓️ Blockchain Security Scan
+    runs-on: ubuntu-latest
+    if: ${{ github.event.inputs.scan_type == 'full' || github.event_name == 'schedule' }}
+    outputs:
+      smart_contract_issues: ${{ steps.scan-blockchain.outputs.smart_contract_issues }}
+      algorand_compliance: ${{ steps.scan-blockchain.outputs.algorand_compliance }}
+
+    steps:
+      - name: 📥 Checkout Master Repository
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 🔧 Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+          cache: 'pnpm'
+
+      - name: 📦 Install Dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: 🔍 Run Blockchain Security Scan
+        id: scan-blockchain
+        run: |
+          echo "smart_contract_issues=$(node scripts/security/blockchain-scan.js --format=count)" >> $GITHUB_OUTPUT
+          echo "algorand_compliance=$(node scripts/security/algorand-compliance.js --format=score)" >> $GITHUB_OUTPUT
+
+      - name: 📊 Upload Blockchain Report
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: blockchain-security-report
+          path: security-reports/blockchain-scan.json
+
+  # ===========================================
+  # JOB 6: ANÁLISIS DE COMPLIANCE MÉDICO
+  # ===========================================
+  medical-compliance:
+    name: 🏥 Medical Compliance Scan
+    runs-on: ubuntu-latest
+    if: ${{ github.event.inputs.scan_type == 'full' || github.event_name == 'schedule' }}
+    outputs:
+      hipaa_compliance: ${{ steps.scan-medical.outputs.hipaa_compliance }}
+      fda_compliance: ${{ steps.scan-medical.outputs.fda_compliance }}
+
+    steps:
+      - name: 📥 Checkout Master Repository
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 🔧 Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+          cache: 'pnpm'
+
+      - name: 📦 Install Dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: 🔍 Run Medical Compliance Scan
+        id: scan-medical
+        run: |
+          echo "hipaa_compliance=$(node scripts/security/medical-compliance.js --standard=hipaa --format=score)" >> $GITHUB_OUTPUT
+          echo "fda_compliance=$(node scripts/security/medical-compliance.js --standard=fda --format=score)" >> $GITHUB_OUTPUT
+
+      - name: 📊 Upload Medical Compliance Report
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: medical-compliance-report
+          path: security-reports/medical-compliance.json
+
+  # ===========================================
+  # JOB 7: GENERAR REPORTE CONSOLIDADO
+  # ===========================================
+  generate-report:
+    name: 📊 Generar Reporte Consolidado
+    needs: [dependency-scan, secrets-scan, code-scan, infrastructure-scan, blockchain-scan, medical-compliance]
+    if: always()
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 📥 Checkout Master Repository
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 🔧 Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+          cache: 'pnpm'
+
+      - name: 📦 Install Dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: 📊 Generate Consolidated Security Report
+        run: |
+          node scripts/security/generate-consolidated-report.js \
+            --dependency-issues="${{ needs.dependency-scan.outputs.vulnerabilities || 0 }}" \
+            --secrets-found="${{ needs.secrets-scan.outputs.secrets_found || 0 }}" \
+            --code-issues="${{ needs.code-scan.outputs.issues_found || 0 }}" \
+            --infra-issues="${{ needs.infrastructure-scan.outputs.misconfigurations || 0 }}" \
+            --blockchain-issues="${{ needs.blockchain-scan.outputs.smart_contract_issues || 0 }}" \
+            --hipaa-score="${{ needs.medical-compliance.outputs.hipaa_compliance || 0 }}" \
+            --fda-score="${{ needs.medical-compliance.outputs.fda_compliance || 0 }}"
+
+      - name: 📊 Upload Consolidated Report
+        uses: actions/upload-artifact@v4
+        with:
+          name: consolidated-security-report
+          path: security-reports/consolidated-report.json
+
+      - name: 📢 Create Security Summary
+        run: |
+          echo "## 🛡️ Security Scan Summary" >> $GITHUB_STEP_SUMMARY
+          echo "| Scan Type | Issues Found | Status |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------------|--------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Dependencies | ${{ needs.dependency-scan.outputs.vulnerabilities || 0 }} | ${{ needs.dependency-scan.result }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Secrets | ${{ needs.secrets-scan.outputs.secrets_found || 0 }} | ${{ needs.secrets-scan.result }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Code | ${{ needs.code-scan.outputs.issues_found || 0 }} | ${{ needs.code-scan.result }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Infrastructure | ${{ needs.infrastructure-scan.outputs.misconfigurations || 0 }} | ${{ needs.infrastructure-scan.result }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Blockchain | ${{ needs.blockchain-scan.outputs.smart_contract_issues || 0 }} | ${{ needs.blockchain-scan.result }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| HIPAA Compliance | ${{ needs.medical-compliance.outputs.hipaa_compliance || 0 }}% | ${{ needs.medical-compliance.result }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| FDA Compliance | ${{ needs.medical-compliance.outputs.fda_compliance || 0 }}% | ${{ needs.medical-compliance.result }} |" >> $GITHUB_STEP_SUMMARY
+
+  # ===========================================
+  # JOB 8: NOTIFICACIONES DE SEGURIDAD
+  # ===========================================
+  security-notifications:
+    name: 📢 Security Notifications
+    needs: [generate-report]
+    if: always()
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 📥 Checkout Master Repository
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 🔧 Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+          cache: 'pnpm'
+
+      - name: 📦 Install Dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: 📢 Send Security Notifications
+        run: |
+          node scripts/security/send-security-notifications.js \
+            --report-path="security-reports/consolidated-report.json" \
+            --severity-threshold="${{ github.event.inputs.severity_threshold || 'medium' }}"
