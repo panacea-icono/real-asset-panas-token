@@ -1,0 +1,344 @@
+name: 🚀 Release Automation
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to release (e.g., v1.0.0)'
+        required: true
+        default: 'v1.0.0'
+      release_type:
+        description: 'Type of release'
+        required: true
+        default: 'minor'
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+          - prerelease
+
+env:
+  NODE_VERSION: '18'
+  PYTHON_VERSION: '3.9'
+
+jobs:
+  # =============================================================================
+  # PREPARE RELEASE
+  # =============================================================================
+  prepare-release:
+    name: 📋 Prepare Release
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      changelog: ${{ steps.changelog.outputs.changelog }}
+      should_release: ${{ steps.check.outputs.should_release }}
+    
+    steps:
+      - name: 📥 Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+      
+      - name: 🔧 Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+      
+      - name: 📦 Install dependencies
+        run: npm ci
+      
+      - name: 🏷️ Determine version
+        id: version
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "version=${{ github.event.inputs.version }}" >> $GITHUB_OUTPUT
+          elif [[ "${{ github.ref }}" =~ ^refs/tags/v.* ]]; then
+            echo "version=${GITHUB_REF#refs/tags/}" >> $GITHUB_OUTPUT
+          else
+            # Auto-increment version based on commit messages
+            LAST_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "v0.0.0")
+            echo "last_tag=$LAST_TAG" >> $GITHUB_OUTPUT
+            
+            # Check commit messages for version bump type
+            COMMITS=$(git log --oneline $LAST_TAG..HEAD)
+            if echo "$COMMITS" | grep -q "BREAKING CHANGE\|feat!:"; then
+              BUMP_TYPE="major"
+            elif echo "$COMMITS" | grep -q "feat:"; then
+              BUMP_TYPE="minor"
+            else
+              BUMP_TYPE="patch"
+            fi
+            
+            # Calculate new version
+            NEW_VERSION=$(npm version $BUMP_TYPE --no-git-tag-version | sed 's/v//')
+            echo "version=v$NEW_VERSION" >> $GITHUB_OUTPUT
+          fi
+      
+      - name: 📝 Generate changelog
+        id: changelog
+        run: |
+          # Generate changelog from commits
+          CHANGELOG=$(git log --oneline --pretty=format:"- %s (%h)" ${{ steps.version.outputs.last_tag }}..HEAD 2>/dev/null || git log --oneline --pretty=format:"- %s (%h)" -10)
+          echo "changelog<<EOF" >> $GITHUB_OUTPUT
+          echo "$CHANGELOG" >> $GITHUB_OUTPUT
+          echo "EOF" >> $GITHUB_OUTPUT
+      
+      - name: ✅ Check if should release
+        id: check
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "should_release=true" >> $GITHUB_OUTPUT
+          elif [[ "${{ github.ref }}" =~ ^refs/tags/v.* ]]; then
+            echo "should_release=true" >> $GITHUB_OUTPUT
+          elif [ "${{ github.ref }}" = "refs/heads/main" ] && [ -n "${{ steps.changelog.outputs.changelog }}" ]; then
+            echo "should_release=true" >> $GITHUB_OUTPUT
+          else
+            echo "should_release=false" >> $GITHUB_OUTPUT
+          fi
+
+  # =============================================================================
+  # BUILD AND TEST
+  # =============================================================================
+  build-and-test:
+    name: 🏗️ Build and Test
+    runs-on: ubuntu-latest
+    needs: prepare-release
+    if: needs.prepare-release.outputs.should_release == 'true'
+    
+    steps:
+      - name: 📥 Checkout
+        uses: actions/checkout@v4
+      
+      - name: 🔧 Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+      
+      - name: 🔧 Setup Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      
+      - name: 📦 Install dependencies
+        run: |
+          npm ci
+          cd services/api/fastapi
+          pip install -r requirements.txt
+      
+      - name: 🧪 Run tests
+        run: |
+          npm run test
+          cd services/api/fastapi
+          pytest
+      
+      - name: 🔍 Lint code
+        run: |
+          npm run lint
+          cd services/api/fastapi
+          flake8 .
+      
+      - name: 🏗️ Build applications
+        run: |
+          npm run build
+          cd services/api/fastapi
+          python -m build
+      
+      - name: 📦 Upload build artifacts
+        uses: actions/upload-artifact@v3
+        with:
+          name: build-artifacts
+          path: |
+            apps/web/next/.next
+            services/api/fastapi/dist
+          retention-days: 7
+
+  # =============================================================================
+  # CREATE RELEASE
+  # =============================================================================
+  create-release:
+    name: 🎉 Create Release
+    runs-on: ubuntu-latest
+    needs: [prepare-release, build-and-test]
+    if: needs.prepare-release.outputs.should_release == 'true'
+    
+    steps:
+      - name: 📥 Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      
+      - name: 📦 Download build artifacts
+        uses: actions/download-artifact@v3
+        with:
+          name: build-artifacts
+      
+      - name: 🏷️ Create Git tag
+        run: |
+          git config --local user.email "action@github.com"
+          git config --local user.name "GitHub Action"
+          git tag -a "${{ needs.prepare-release.outputs.version }}" -m "Release ${{ needs.prepare-release.outputs.version }}"
+          git push origin "${{ needs.prepare-release.outputs.version }}"
+      
+      - name: 🎉 Create GitHub Release
+        uses: actions/create-release@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: ${{ needs.prepare-release.outputs.version }}
+          release_name: "🚀 PANAS Ecosystem ${{ needs.prepare-release.outputs.version }}"
+          body: |
+            ## 🎯 What's New
+            
+            ${{ needs.prepare-release.outputs.changelog }}
+            
+            ## 📦 Downloads
+            
+            - **Web App**: [Download](https://panas.app)
+            - **iOS App**: [App Store](https://apps.apple.com/app/panas)
+            - **API**: [Documentation](https://api.panas.app/docs)
+            
+            ## 🔗 Links
+            
+            - **Website**: https://panas.app
+            - **Documentation**: https://docs.panas.app
+            - **Support**: https://support.panas.app
+            
+            ## 🏥 PANACEA Icono S.A.
+            
+            *"Desde Bolivia para el mundo"* 🇧🇴
+          draft: false
+          prerelease: ${{ contains(needs.prepare-release.outputs.version, 'alpha') || contains(needs.prepare-release.outputs.version, 'beta') || contains(needs.prepare-release.outputs.version, 'rc') }}
+
+  # =============================================================================
+  # DEPLOY TO STAGING
+  # =============================================================================
+  deploy-staging:
+    name: 🚀 Deploy to Staging
+    runs-on: ubuntu-latest
+    needs: [prepare-release, build-and-test]
+    if: needs.prepare-release.outputs.should_release == 'true'
+    
+    steps:
+      - name: 📥 Checkout
+        uses: actions/checkout@v4
+      
+      - name: 📦 Download build artifacts
+        uses: actions/download-artifact@v3
+        with:
+          name: build-artifacts
+      
+      - name: 🚀 Deploy Web to Vercel
+        uses: amondnet/vercel-action@v25
+        with:
+          vercel-token: ${{ secrets.VERCEL_TOKEN }}
+          vercel-org-id: ${{ secrets.VERCEL_ORG_ID }}
+          vercel-project-id: ${{ secrets.VERCEL_PROJECT_ID }}
+          working-directory: apps/web/next
+          vercel-args: '--prod'
+      
+      - name: 🚀 Deploy API to Heroku
+        uses: akhileshns/heroku-deploy@v3.12.12
+        with:
+          heroku_api_key: ${{ secrets.HEROKU_API_KEY }}
+          heroku_app_name: panas-api-staging
+          heroku_email: repositorios.panacea@gmail.com
+          app_directory: services/api/fastapi
+          usedocker: true
+
+  # =============================================================================
+  # DEPLOY TO PRODUCTION
+  # =============================================================================
+  deploy-production:
+    name: 🌟 Deploy to Production
+    runs-on: ubuntu-latest
+    needs: [create-release, deploy-staging]
+    if: needs.prepare-release.outputs.should_release == 'true' && !contains(needs.prepare-release.outputs.version, 'alpha') && !contains(needs.prepare-release.outputs.version, 'beta') && !contains(needs.prepare-release.outputs.version, 'rc')
+    
+    steps:
+      - name: 📥 Checkout
+        uses: actions/checkout@v4
+      
+      - name: 📦 Download build artifacts
+        uses: actions/download-artifact@v3
+        with:
+          name: build-artifacts
+      
+      - name: 🚀 Deploy Web to Vercel Production
+        uses: amondnet/vercel-action@v25
+        with:
+          vercel-token: ${{ secrets.VERCEL_TOKEN }}
+          vercel-org-id: ${{ secrets.VERCEL_ORG_ID }}
+          vercel-project-id: ${{ secrets.VERCEL_PROJECT_ID }}
+          working-directory: apps/web/next
+          vercel-args: '--prod'
+      
+      - name: 🚀 Deploy API to Heroku Production
+        uses: akhileshns/heroku-deploy@v3.12.12
+        with:
+          heroku_api_key: ${{ secrets.HEROKU_API_KEY }}
+          heroku_app_name: panas-api
+          heroku_email: repositorios.panacea@gmail.com
+          app_directory: services/api/fastapi
+          usedocker: true
+      
+      - name: 📱 Deploy iOS to TestFlight
+        if: runner.os == 'macOS'
+        run: |
+          cd apps/ios
+          fastlane beta
+      
+      - name: 📱 Deploy Android to Google Play
+        run: |
+          cd apps/android
+          fastlane deploy
+
+  # =============================================================================
+  # NOTIFY TEAM
+  # =============================================================================
+  notify-team:
+    name: 📢 Notify Team
+    runs-on: ubuntu-latest
+    needs: [create-release, deploy-staging, deploy-production]
+    if: always()
+    
+    steps:
+      - name: 📢 Notify Discord
+        uses: Ilshidur/action-discord@master
+        env:
+          DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+        with:
+          args: |
+            🚀 **PANAS Ecosystem ${{ needs.prepare-release.outputs.version }}** ha sido desplegado!
+            
+            **Estado**: ${{ job.status }}
+            **Release**: https://github.com/panacea-icono/PANACEA-MASTER-REPOSITORY/releases/tag/${{ needs.prepare-release.outputs.version }}
+            **Staging**: https://staging.panas.app
+            **Production**: https://panas.app
+      
+      - name: 📧 Notify Email
+        uses: dawidd6/action-send-mail@v3
+        with:
+          server_address: smtp.gmail.com
+          server_port: 587
+          username: repositorios.panacea@gmail.com
+          password: ${{ secrets.EMAIL_PASSWORD }}
+          subject: "🚀 PANAS Ecosystem ${{ needs.prepare-release.outputs.version }} Released"
+          to: repositorios.panacea@gmail.com
+          from: repositorios.panacea@gmail.com
+          body: |
+            El release ${{ needs.prepare-release.outputs.version }} de PANAS Ecosystem ha sido desplegado exitosamente.
+            
+            Changelog:
+            ${{ needs.prepare-release.outputs.changelog }}
+            
+            Links:
+            - Release: https://github.com/panacea-icono/PANACEA-MASTER-REPOSITORY/releases/tag/${{ needs.prepare-release.outputs.version }}
+            - Staging: https://staging.panas.app
+            - Production: https://panas.app

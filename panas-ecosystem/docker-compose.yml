@@ -1,0 +1,333 @@
+version: '3.8'
+
+services:
+  # =============================================================================
+  # DATABASE
+  # =============================================================================
+  postgres:
+    image: postgres:15-alpine
+    container_name: panas-postgres
+    environment:
+      POSTGRES_DB: panas_ecosystem
+      POSTGRES_USER: panas_user
+      POSTGRES_PASSWORD: panas_password
+      POSTGRES_HOST_AUTH_METHOD: trust
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./services/api/fastapi/init.sql:/docker-entrypoint-initdb.d/init.sql
+    networks:
+      - panas-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U panas_user -d panas_ecosystem"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # =============================================================================
+  # REDIS
+  # =============================================================================
+  redis:
+    image: redis:7-alpine
+    container_name: panas-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - panas-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # =============================================================================
+  # API BACKEND
+  # =============================================================================
+  api:
+    build:
+      context: ./services/api/fastapi
+      dockerfile: Dockerfile
+    container_name: panas-api
+    environment:
+      - DATABASE_URL=postgresql://panas_user:panas_password@postgres:5432/panas_ecosystem
+      - REDIS_URL=redis://redis:6379
+      - SECRET_KEY=panas-secret-key-change-in-production
+      - ALGORAND_NODE_URL=https://testnet-api.algonode.cloud
+      - TON_NODE_URL=https://testnet.toncenter.com
+      - SOLANA_RPC_URL=https://api.testnet.solana.com
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - HUGGINGFACE_API_KEY=${HUGGINGFACE_API_KEY}
+      - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN}
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - panas-network
+    volumes:
+      - ./services/api/fastapi:/app
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # =============================================================================
+  # WEB FRONTEND
+  # =============================================================================
+  web:
+    build:
+      context: ./apps/web/next
+      dockerfile: Dockerfile
+    container_name: panas-web
+    environment:
+      - NEXT_PUBLIC_API_URL=http://api:8000
+      - NEXT_PUBLIC_APP_URL=http://localhost:3000
+      - NEXTAUTH_SECRET=panas-nextauth-secret
+      - NEXTAUTH_URL=http://localhost:3000
+    ports:
+      - "3000:3000"
+    depends_on:
+      - api
+    networks:
+      - panas-network
+    volumes:
+      - ./apps/web/next:/app
+      - /app/node_modules
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # =============================================================================
+  # TELEGRAM MINI APP
+  # =============================================================================
+  telegram-miniapp:
+    build:
+      context: ./apps/telegram-miniapp
+      dockerfile: Dockerfile
+    container_name: panas-telegram-miniapp
+    environment:
+      - REACT_APP_API_URL=http://api:8000
+      - REACT_APP_TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN}
+    ports:
+      - "3001:3000"
+    depends_on:
+      - api
+    networks:
+      - panas-network
+    volumes:
+      - ./apps/telegram-miniapp:/app
+      - /app/node_modules
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # =============================================================================
+  # NGINX REVERSE PROXY
+  # =============================================================================
+  nginx:
+    image: nginx:alpine
+    container_name: panas-nginx
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./infra/nginx/nginx.conf:/etc/nginx/nginx.conf
+      - ./infra/nginx/ssl:/etc/nginx/ssl
+    depends_on:
+      - web
+      - api
+      - telegram-miniapp
+    networks:
+      - panas-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # =============================================================================
+  # MONITORING
+  # =============================================================================
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: panas-prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./infra/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml
+      - prometheus_data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.console.libraries=/etc/prometheus/console_libraries'
+      - '--web.console.templates=/etc/prometheus/consoles'
+      - '--storage.tsdb.retention.time=200h'
+      - '--web.enable-lifecycle'
+    networks:
+      - panas-network
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: panas-grafana
+    ports:
+      - "3001:3000"
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=panas_admin
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./infra/monitoring/grafana/dashboards:/etc/grafana/provisioning/dashboards
+      - ./infra/monitoring/grafana/datasources:/etc/grafana/provisioning/datasources
+    depends_on:
+      - prometheus
+    networks:
+      - panas-network
+
+  # =============================================================================
+  # LOGGING
+  # =============================================================================
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.8.0
+    container_name: panas-elasticsearch
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - "ES_JAVA_OPTS=-Xms512m -Xmx512m"
+    ports:
+      - "9200:9200"
+    volumes:
+      - elasticsearch_data:/usr/share/elasticsearch/data
+    networks:
+      - panas-network
+
+  kibana:
+    image: docker.elastic.co/kibana/kibana:8.8.0
+    container_name: panas-kibana
+    ports:
+      - "5601:5601"
+    environment:
+      - ELASTICSEARCH_HOSTS=http://elasticsearch:9200
+    depends_on:
+      - elasticsearch
+    networks:
+      - panas-network
+
+  # =============================================================================
+  # MESSAGE QUEUE
+  # =============================================================================
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    container_name: panas-rabbitmq
+    environment:
+      - RABBITMQ_DEFAULT_USER=panas_user
+      - RABBITMQ_DEFAULT_PASS=panas_password
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    networks:
+      - panas-network
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+  # =============================================================================
+  # WORKER SERVICES
+  # =============================================================================
+  ai-worker:
+    build:
+      context: ./services/workers
+      dockerfile: Dockerfile.ai
+    container_name: panas-ai-worker
+    environment:
+      - DATABASE_URL=postgresql://panas_user:panas_password@postgres:5432/panas_ecosystem
+      - REDIS_URL=redis://redis:6379
+      - RABBITMQ_URL=amqp://panas_user:panas_password@rabbitmq:5672
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - HUGGINGFACE_API_KEY=${HUGGINGFACE_API_KEY}
+    depends_on:
+      - postgres
+      - redis
+      - rabbitmq
+    networks:
+      - panas-network
+    volumes:
+      - ./services/workers:/app
+    restart: unless-stopped
+
+  blockchain-worker:
+    build:
+      context: ./services/workers
+      dockerfile: Dockerfile.blockchain
+    container_name: panas-blockchain-worker
+    environment:
+      - DATABASE_URL=postgresql://panas_user:panas_password@postgres:5432/panas_ecosystem
+      - REDIS_URL=redis://redis:6379
+      - RABBITMQ_URL=amqp://panas_user:panas_password@rabbitmq:5672
+      - ALGORAND_NODE_URL=https://testnet-api.algonode.cloud
+      - TON_NODE_URL=https://testnet.toncenter.com
+      - SOLANA_RPC_URL=https://api.testnet.solana.com
+    depends_on:
+      - postgres
+      - redis
+      - rabbitmq
+    networks:
+      - panas-network
+    volumes:
+      - ./services/workers:/app
+    restart: unless-stopped
+
+  notification-worker:
+    build:
+      context: ./services/workers
+      dockerfile: Dockerfile.notification
+    container_name: panas-notification-worker
+    environment:
+      - DATABASE_URL=postgresql://panas_user:panas_password@postgres:5432/panas_ecosystem
+      - REDIS_URL=redis://redis:6379
+      - RABBITMQ_URL=amqp://panas_user:panas_password@rabbitmq:5672
+      - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN}
+      - EMAIL_SMTP_HOST=${EMAIL_SMTP_HOST}
+      - EMAIL_SMTP_PORT=${EMAIL_SMTP_PORT}
+      - EMAIL_SMTP_USER=${EMAIL_SMTP_USER}
+      - EMAIL_SMTP_PASS=${EMAIL_SMTP_PASS}
+    depends_on:
+      - postgres
+      - redis
+      - rabbitmq
+    networks:
+      - panas-network
+    volumes:
+      - ./services/workers:/app
+    restart: unless-stopped
+
+# =============================================================================
+# VOLUMES
+# =============================================================================
+volumes:
+  postgres_data:
+  redis_data:
+  prometheus_data:
+  grafana_data:
+  elasticsearch_data:
+  rabbitmq_data:
+
+# =============================================================================
+# NETWORKS
+# =============================================================================
+networks:
+  panas-network:
+    driver: bridge

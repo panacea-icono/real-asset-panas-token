@@ -1,0 +1,84 @@
+[submodule "apps/ios"]
+	path = apps/ios
+	url = https://github.com/panacea-icono/panas-ios-app.git
+	branch = main
+
+[submodule "apps/web"]
+	path = apps/web
+	url = https://github.com/panacea-icono/panas-web-app.git
+	branch = main
+
+[submodule "apps/telegram-miniapp"]
+	path = apps/telegram-miniapp
+	url = https://github.com/panacea-icono/panas-telegram-miniapp.git
+	branch = main
+
+[submodule "services/api"]
+	path = services/api
+	url = https://github.com/panacea-icono/panas-api-backend.git
+	branch = main
+
+[submodule "packages/ui"]
+	path = packages/ui
+	url = https://github.com/panacea-icono/panas-ui-package.git
+	branch = main
+
+[submodule "packages/types"]
+	path = packages/types
+	url = https://github.com/panacea-icono/panas-types-package.git
+	branch = main
+
+[submodule "packages/sdk"]
+	path = packages/sdk
+	url = https://github.com/panacea-icono/panas-sdk-package.git
+	branch = main
+
+[submodule "services/workers"]
+	path = services/workers
+	url = https://github.com/panacea-icono/panas-workers.git
+	branch = main
+
+[submodule "infra/docker"]
+	path = infra/docker
+	url = https://github.com/panacea-icono/panas-docker-infrastructure.git
+	branch = main
+
+[submodule "infra/kubernetes"]
+	path = infra/kubernetes
+	url = https://github.com/panacea-icono/panas-kubernetes-manifests.git
+	branch = main
+
+[submodule "infra/terraform"]
+	path = infra/terraform
+	url = https://github.com/panacea-icono/panas-terraform-infrastructure.git
+	branch = main
+
+[submodule "docs/api"]
+	path = docs/api
+	url = https://github.com/panacea-icono/panas-api-documentation.git
+	branch = main
+
+[submodule "docs/user-guides"]
+	path = docs/user-guides
+	url = https://github.com/panacea-icono/panas-user-documentation.git
+	branch = main
+
+[submodule "scripts/automation"]
+	path = scripts/automation
+	url = https://github.com/panacea-icono/panas-automation-scripts.git
+	branch = main
+
+[submodule "tests/e2e"]
+	path = tests/e2e
+	url = https://github.com/panacea-icono/panas-e2e-tests.git
+	branch = main
+
+[submodule "monitoring/grafana"]
+	path = monitoring/grafana
+	url = https://github.com/panacea-icono/panas-grafana-dashboards.git
+	branch = main
+
+[submodule "monitoring/prometheus"]
+	path = monitoring/prometheus
+	url = https://github.com/panacea-icono/panas-prometheus-config.git
+	branch = main
